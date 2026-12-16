@@ -97,6 +97,74 @@ class InstallTest(unittest.TestCase):
         self.run_uninstall()
         self.assertEqual(json.loads(sp.read_text(encoding="utf-8")), mine)
 
+    def test_lean_tools_are_opt_in_and_uninstall_removes_only_ours(self):
+        sp = self.brain / ".claude" / "settings.json"
+        self.run_install()
+        self.assertFalse(sp.exists(), "lean tools and hook must be off unless asked for")
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        mine = {"permissions": {"deny": ["WebSearch", "Read(**/.env)"], "allow": ["Bash(ls:*)"]}}
+        sp.write_text(json.dumps(mine), encoding="utf-8")
+        self.run_install("--dry-run", "--claude-lean")
+        self.assertEqual(json.loads(sp.read_text(encoding="utf-8")), mine, "dry run changed settings")
+        self.run_install("--claude-lean")
+        perms = json.loads(sp.read_text(encoding="utf-8"))["permissions"]
+        self.assertIn("Read", perms["deny"])
+        self.assertNotIn("Bash", perms["deny"])
+        self.assertNotIn("ToolSearch", perms["deny"])
+        self.assertEqual(perms["deny"].count("WebSearch"), 1)
+        self.assertNotIn("defaultMode", perms, "lean mode must never loosen permissions")
+        self.assertIn("Nothing to do", self.run_install("--claude-lean"))
+        self.run_uninstall()
+        self.assertEqual(json.loads(sp.read_text(encoding="utf-8")), mine)
+
+    def test_hook_then_lean_in_two_runs_uninstalls_clean(self):
+        sp = self.brain / ".claude" / "settings.json"
+        self.run_install("--claude-hook")
+        self.run_install("--claude-lean")
+        data = json.loads(sp.read_text(encoding="utf-8"))
+        self.assertIn("role_card_hook.py", json.dumps(data))
+        self.assertIn("Read", data["permissions"]["deny"])
+        self.run_uninstall()
+        self.assertFalse(sp.exists(), "we created it, so uninstall removes it once it is empty")
+
+    def test_a_hook_the_user_already_had_survives_uninstall(self):
+        sp = self.brain / ".claude" / "settings.json"
+        self.run_install()
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        mine = {"hooks": {"SessionStart": [{"hooks": [
+            {"type": "command", "command": "python3 .harness/hooks/role_card_hook.py"}]}]}}
+        sp.write_text(json.dumps(mine), encoding="utf-8")
+        self.run_install("--claude-hook", "--claude-lean")
+        self.run_uninstall()
+        self.assertEqual(json.loads(sp.read_text(encoding="utf-8")), mine)
+
+    def test_manifest_from_before_lean_tools_still_uninstalls_the_hook(self):
+        sp = self.brain / ".claude" / "settings.json"
+        self.run_install("--claude-hook")
+        mp = self.home / ".agent-brain-harness" / "manifest.json"
+        m = json.loads(mp.read_text(encoding="utf-8"))
+        for entry in m["settings"]:
+            entry.pop("hook"), entry.pop("deny")
+        mp.write_text(json.dumps(m), encoding="utf-8")
+        self.run_install("--claude-lean")
+        self.run_uninstall()
+        self.assertFalse(sp.exists())
+
+    def test_odd_shaped_settings_are_refused_and_left_alone(self):
+        sp = self.brain / ".claude" / "settings.json"
+        self.run_install()
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        for bad in ('{"hooks": null}', '{"hooks": {"SessionStart": {}}}', '{"permissions": []}',
+                    '{"permissions": {"deny": "Read"}}', "[]"):
+            sp.write_text(bad, encoding="utf-8")
+            for flag in ("--claude-hook", "--claude-lean"):
+                r = subprocess.run([sys.executable, INSTALL, "--yes", "--dir", str(self.brain), "--bin", str(self.bin),
+                                    "--no-path", flag], capture_output=True, text=True, encoding="utf-8",
+                                   env=self.env, stdin=subprocess.DEVNULL)
+                self.assertNotEqual(r.returncode, 0, bad + flag)
+                self.assertNotIn("Traceback", r.stdout + r.stderr, bad + flag)
+                self.assertEqual(sp.read_text(encoding="utf-8"), bad)
+
     def test_bad_settings_json_is_left_alone(self):
         (self.brain / ".claude").mkdir(parents=True)
         sp = self.brain / ".claude" / "settings.json"

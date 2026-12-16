@@ -13,7 +13,7 @@ A project that is two things at once: a team of AI agents (a Manager, Leads and 
 | `tools/` | The brain's scripts: `lint.py`, `connect.py`, `find.py`, `deepfind.py`, `agenda.py`, `safe_commit.sh` and the rest, plus `tools/tests/`. |
 | `hooks/` | The commit gate, `pre-commit`. `harness init` installs it into `.git/hooks/`. |
 | `quiz/` | The brain quiz: an empty question template, and the runs once you have some. |
-| `.claude/` | Claude Code settings and the wiki-writing rules, loaded only when a session touches `wiki/` or `raw/`. |
+| `.claude/` | Claude Code settings and the brain's working rules: ingest and absorb, wiki writing, committing. An agent reads them before it changes `wiki/`, `raw/` or `data/`. |
 | `.obsidian/` | A graph filter that keeps the source layer out of Obsidian's graph view. |
 | `.github/`, `.cursor/`, `.vscode/` | Rules and tasks for GitHub Copilot, Cursor and VS Code, if you picked that adapter. |
 
