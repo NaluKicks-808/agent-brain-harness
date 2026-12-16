@@ -27,7 +27,7 @@ Run the harness command shown at the top of your BOOT.md.
 - Brain verbs (when the project has a `wiki/`): `find <terms>`, `agenda`, `close`, `commit "msg" <files>`.
 
 ## Rules
-1. The file message is the floor. Native messaging (if your app has it) is optional extra; always also write the file.
+1. The file message is the floor. Native messaging between sessions (if your app has it) is optional extra; always also write the file. A helper you started inside your own session is not another role: message it natively, no file needed.
 2. Reports are at most 8 bullets: what was done, test or proof tail, what was skipped or uncertain. Give paths, not contents.
 3. Stay inside the write boundary in your brief. Never edit another role's files.
 4. Do not wait in the foreground for more than about 4 minutes. Run long jobs in the background and check back.
@@ -35,6 +35,7 @@ Run the harness command shown at the top of your BOOT.md.
 6. Ask the human only through the Manager.
 7. Keep progress in files, so a restart or a compaction loses nothing.
 8. Search budget: start with one search using synonyms and open only what it returns. After 3 more searches without the answer, act on what you have or say what is missing. Do not re-read what you already read.
+9. Delete so it can be undone: `rm` only inside temp folders. Move anything else to the system trash, or to a dated folder the human can empty, and list it in your report. Ask before removing files the human made.
 
 ## Brain
 If the project has a `wiki/` folder it has a second brain. `CLAUDE.md` is its constitution: read it first, then your role card.

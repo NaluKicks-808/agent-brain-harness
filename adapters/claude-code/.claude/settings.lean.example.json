@@ -1,22 +1,15 @@
 {
   "permissions": {
     "deny": [
-      "Task",
-      "Agent",
-      "Read",
       "Edit",
       "Write",
       "NotebookEdit",
       "Glob",
       "Grep",
       "TodoWrite",
-      "WebSearch",
       "WebFetch",
       "Skill",
-      "SendMessage",
       "ListAgents",
-      "Monitor",
-      "TaskStop",
       "PushNotification",
       "CronCreate",
       "CronDelete",
