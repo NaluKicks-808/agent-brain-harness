@@ -3,9 +3,10 @@
 The file bus every agent follows. Any LLM app can take part if it can read and write files and run one command.
 
 ## Roles
-- **Manager** talks to the human, splits work into jobs, sends each job to a lead. Never does worker tasks.
+- **Manager** talks to the human, splits work into jobs, sends each job to a lead. Does only small work itself.
 - **Lead** owns one department. Turns a job into worker briefs, spawns workers, checks results, reports up.
 - **Worker** does one job inside a stated write boundary and reports to its lead.
+- **Reviewer** checks one claim in a fresh context and gives a verdict.
 
 ## Names
 - Slugs: `manager`, `lead-<dept>`, `worker-<job>`.
@@ -27,16 +28,19 @@ Run the harness command shown at the top of your BOOT.md.
 
 ## Rules
 1. The file message is the floor. Native messaging (if your app has it) is optional extra; always also write the file.
-2. Reports are at most 8 bullets: what was done, test or proof tail, what was skipped or uncertain.
+2. Reports are at most 8 bullets: what was done, test or proof tail, what was skipped or uncertain. Give paths, not contents.
 3. Stay inside the write boundary in your brief. Never edit another role's files.
 4. Do not wait in the foreground for more than about 4 minutes. Run long jobs in the background and check back.
 5. Never put secrets in messages, briefs or reports.
 6. Ask the human only through the Manager.
+7. Keep progress in files, so a restart or a compaction loses nothing.
+8. Search budget: start with one search using synonyms and open only what it returns. After 3 more searches without the answer, act on what you have or say what is missing. Do not re-read what you already read.
 
 ## Brain
 If the project has a `wiki/` folder it has a second brain. `CLAUDE.md` is its constitution: read it first, then your role card.
 1. Look things up before you ask anyone: `find <terms>` (`tools/deepfind.py` for exact words).
-2. A new fact lands on its wiki page the same session, under the constitution's rules.
-3. What the human owes goes in `wiki/_reminders.md`, the one agenda. Never a TODO file.
-4. Handoffs, inbox and jobs stay in `.harness/`.
-5. Closing ritual before every commit: `close` (runs `tools/lint.py` and `tools/connect.py`), then `commit "msg" <files you edited>` (runs `tools/safe_commit.sh`).
+2. Before you change anything under `wiki/`, `raw/` or `data/`: `cat .claude/rules/ingest-absorb.md .claude/rules/wiki-writing.md`.
+3. A new fact lands on its wiki page the same session.
+4. What the human owes goes in `wiki/_reminders.md`, the one agenda (`agenda` prints it). Never a TODO file.
+5. Handoffs, inbox and jobs stay in `.harness/`.
+6. Before every commit: `close` (runs `tools/lint.py` and `tools/connect.py`), then `commit "msg" <files you edited>` (runs `tools/safe_commit.sh`).

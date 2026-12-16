@@ -21,6 +21,7 @@ ADAPTERS = {
     "claude": [
         ("adapters/claude-code/CLAUDE.md", "CLAUDE.md"),
         ("adapters/claude-code/.claude/settings.example.json", ".claude/settings.example.json"),
+        ("adapters/claude-code/.claude/settings.lean.example.json", ".claude/settings.lean.example.json"),
     ],
     "codex": [("adapters/codex/AGENTS.md", "AGENTS.md")],
     "gemini": [("adapters/gemini/GEMINI.md", "GEMINI.md")],

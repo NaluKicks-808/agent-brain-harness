@@ -92,7 +92,10 @@ jobs:
           sh ./install.sh --yes --claude-hook --no-path
           sh ./install.sh --yes --claude-hook --no-path | grep "Nothing to do"
           PATH="$HOME/.local/bin:$PATH" agent-brain-harness doctor
+          sh ./install.sh --yes --claude-lean --no-path
+          grep -q '"Read"' "$HOME/agent-brain/.claude/settings.json"
           python "$HOME/.agent-brain-harness/app/install.py" --uninstall --yes
+          test ! -e "$HOME/agent-brain/.claude/settings.json"
           test ! -e "$HOME/.agent-brain-harness/manifest.json"
           test -d "$HOME/agent-brain/wiki"
       # Not run locally: no PowerShell on the machine this was written on. First CI run on windows-latest is the test.

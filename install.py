@@ -5,8 +5,8 @@ Python 3.8+, standard library only. Every change is written to a manifest at
 ~/.agent-brain-harness/manifest.json so --uninstall removes exactly what was installed.
 
     python3 install.py [--yes] [--dry-run] [--uninstall] [--dir BRAIN] [--source SRC]
-                       [--bin DIR] [--claude-hook | --no-claude-hook] [--no-path] [--no-brain]
-                       [--gate REPO ...]
+                       [--bin DIR] [--claude-hook | --no-claude-hook]
+                       [--claude-lean | --no-claude-lean] [--no-path] [--no-brain] [--gate REPO ...]
 """
 import argparse
 import datetime
@@ -309,7 +309,51 @@ def strip_hook(settings):
     return changed
 
 
-def step_hooks(c, brain):
+def lean_tools(src):
+    """The built-in tools lean mode turns off. One list, shipped with the Claude Code adapter."""
+    f = src / "adapters" / "claude-code" / ".claude" / "settings.lean.example.json"
+    return json.loads(f.read_text(encoding="utf-8"))["permissions"]["deny"]
+
+
+def merge_deny(settings, tools):
+    """Add tool names to permissions.deny. Returns only the ones that were not there yet."""
+    have = settings.get("permissions", {}).get("deny", [])
+    added = [t for t in tools if t not in have]
+    if added:
+        settings.setdefault("permissions", {})["deny"] = have + added
+    return added
+
+
+def strip_deny(settings, added):
+    """Take out the deny entries we added. Entries that were there before us stay."""
+    perms = settings.get("permissions")
+    if not added or not isinstance(perms, dict) or not isinstance(perms.get("deny"), list):
+        return False
+    keep = [t for t in perms["deny"] if t not in added]
+    if len(keep) == len(perms["deny"]):
+        return False
+    perms["deny"] = keep
+    if not keep:
+        perms.pop("deny")
+    if not perms:
+        settings.pop("permissions")
+    return True
+
+
+def settings_ok(data):
+    """True when the parts of settings.json we merge into have the shape Claude Code documents."""
+    if not isinstance(data, dict):
+        return False
+    perms, hooks = data.get("permissions", {}), data.get("hooks", {})
+    if not isinstance(perms, dict) or not isinstance(perms.get("deny", []), list) or not isinstance(hooks, dict):
+        return False
+    groups = hooks.get("SessionStart", [])
+    return isinstance(groups, list) and all(
+        isinstance(g, dict) and isinstance(g.get("hooks", []), list) and all(isinstance(h, dict) for h in g.get("hooks", []))
+        for g in groups)
+
+
+def step_hooks(c, brain, src):
     c.step("Wire the hooks")
     gate = brain / ".git" / "hooks" / "pre-commit"
     if c.a.no_brain:
@@ -320,39 +364,60 @@ def step_hooks(c, brain):
         c.ok("git pre-commit gate: init installs it in %s/.git/hooks/" % brain)
     else:
         c.warn("git pre-commit gate: not found in %s" % brain)
-    if c.a.claude_hook is None:
-        want = c.ask("Add the Claude Code SessionStart role hook to %s? It shows each agent its role card; it does nothing in an ordinary session" % short(brain / ".claude" / "settings.json", c.home), False, yesno=True)
-    else:
-        want = c.a.claude_hook
-    if not want:
-        c.ok("Claude Code hook: not added. Skip is fine; add later with: %s install.py --claude-hook" % which_python_cmd())
-        return
     settings = brain / ".claude" / "settings.json"
-    cmd = "%s .harness/hooks/role_card_hook.py" % which_python_cmd()
+    if c.a.claude_hook is None:
+        hook = c.ask("Add the Claude Code SessionStart role hook to %s? It shows each agent its role card; it does nothing in an ordinary session" % short(settings, c.home), False, yesno=True)
+    else:
+        hook = c.a.claude_hook
+    if c.a.claude_lean is None:
+        lean = c.ask("Turn on lean tools for Claude Code in this folder? Sessions here then work through the shell only (no Read, Edit, Agent, Skill or web tools), which costs less", False, yesno=True)
+    else:
+        lean = c.a.claude_lean
+    if not hook:
+        c.ok("Claude Code hook: not added. Skip is fine; add later with: %s install.py --claude-hook" % which_python_cmd())
+    if not lean:
+        c.ok("Claude Code lean tools: not added. Skip is fine; add later with: %s install.py --claude-lean" % which_python_cmd())
+    if not (hook or lean):
+        return
     data, existed = {}, settings.is_file()
     if existed:
         try:
             data = json.loads(settings.read_text(encoding="utf-8"))
-            assert isinstance(data, dict)
-        except (ValueError, AssertionError):
-            c.fail("%s is not valid JSON, so it was left alone. Fix or move it, then rerun." % settings)
-    if not merge_hook(data, cmd):
+        except ValueError:
+            data = None
+        if not settings_ok(data):
+            c.fail("%s is not a valid settings file, so it was left alone. Fix or move it, then rerun." % settings)
+    added_hook = hook and merge_hook(data, "%s .harness/hooks/role_card_hook.py" % which_python_cmd())
+    added_deny = merge_deny(data, lean_tools(src)) if lean else []
+    if hook and not added_hook:
         c.ok("Claude Code hook: already in %s" % settings)
+    if lean and not added_deny:
+        c.ok("Claude Code lean tools: already in %s" % settings)
+    if not (added_hook or added_deny):
+        return
+    what = " and ".join((["hook"] if added_hook else []) + (["lean tools"] if added_deny else []))
+    if c.dry:
+        c.would("%s %s (backup first)" % ("merge the %s into" % what if existed else "write the %s to" % what, settings))
         return
     backup = None
-    if c.dry:
-        c.would("%s %s (backup first)" % ("merge the hook into" if existed else "create", settings))
-        return
     if existed:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         backup = settings.with_name(settings.name + ".bak-" + NAME + "-" + stamp)
         shutil.copy2(str(settings), str(backup))
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    c.manifest["settings"].append({"file": str(settings), "backup": str(backup) if backup else None,
-                                   "created": not existed})
-    c.did("Claude Code hook %s %s%s" % ("merged into" if existed else "written to", settings,
-                                        "; backup: " + backup.name if backup else ""))
+    # One manifest entry per file, so uninstall strips everything of ours in one pass.
+    for entry in c.manifest["settings"]:
+        if entry["file"] == str(settings):
+            break
+    else:
+        entry = {"file": str(settings), "backup": str(backup) if backup else None, "created": not existed, "hook": False}
+        c.manifest["settings"].append(entry)
+    # Manifests from before lean tools have no "hook" key; they were only ever written when the hook was added.
+    entry["hook"] = entry.get("hook", True) or bool(added_hook)
+    entry["deny"] = entry.get("deny", []) + added_deny
+    c.did("Claude Code %s %s %s%s" % (what, "merged into" if existed else "written to", settings,
+                                      "; backup: " + backup.name if backup else ""))
 
 
 def load_harness(src):
@@ -581,7 +646,7 @@ def uninstall(c):
             c.warn("could not edit PATH (%s). Remove %s yourself." % (e, d))
     if not m["rc_blocks"] and not m.get("win_path"):
         c.ok("none were made")
-    c.step("Remove the Claude Code hook")
+    c.step("Remove the Claude Code settings")
     for s in m["settings"]:
         f = Path(s["file"])
         if not f.is_file():
@@ -592,17 +657,23 @@ def uninstall(c):
         except ValueError:
             c.warn("%s is not valid JSON now; left alone" % f)
             continue
-        if not strip_hook(data):
-            c.ok("no hook of ours left in %s" % f)
+        if not settings_ok(data):
+            c.warn("%s no longer has the shape we wrote; left alone" % f)
             continue
+        had_hook = s.get("hook", True) and strip_hook(data)
+        had_deny = strip_deny(data, s.get("deny", []))
+        if not (had_hook or had_deny):
+            c.ok("nothing of ours left in %s" % f)
+            continue
+        what = " and ".join((["hook"] if had_hook else []) + (["lean tools"] if had_deny else []))
         if c.dry:
-            c.would("remove our hook from %s" % f)
+            c.would("remove our %s from %s" % (what, f))
         elif s.get("created") and not data:
             f.unlink()
             c.did("removed %s (we created it and it is now empty)" % f)
         else:
             f.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-            c.did("removed our hook from %s (your other settings untouched; backup kept: %s)" % (f, s.get("backup") or "none"))
+            c.did("removed our %s from %s (your other settings untouched; backup kept: %s)" % (what, f, s.get("backup") or "none"))
     if not m["settings"]:
         c.ok("none was added")
     c.step("Remove pre-push gates")
@@ -682,6 +753,10 @@ def main(argv=None):
     g = p.add_mutually_exclusive_group()
     g.add_argument("--claude-hook", dest="claude_hook", action="store_true", default=None)
     g.add_argument("--no-claude-hook", dest="claude_hook", action="store_false")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--claude-lean", dest="claude_lean", action="store_true", default=None,
+                   help="Claude Code sessions in the brain folder work through the shell only")
+    g.add_argument("--no-claude-lean", dest="claude_lean", action="store_false")
     a = p.parse_args(argv)
     c = Ctx(a)
     if a.uninstall:
@@ -697,7 +772,7 @@ def main(argv=None):
     brain = step_brain_dir(c)
     step_app(c, src)
     step_init(c, brain)
-    step_hooks(c, brain)
+    step_hooks(c, brain, src)
     step_gate(c, src)
     bindir = step_launcher(c)
     step_finish(c, brain, bindir)

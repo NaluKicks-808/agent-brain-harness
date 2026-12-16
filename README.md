@@ -74,7 +74,7 @@ The file rules are in [PROTOCOL.md](PROTOCOL.md). The role cards are in [core/ro
 
 ## 60-second quickstart
 
-Each installer finds Python, copies the program to `~/.agent-brain-harness/app`, creates your team and brain in `~/agent-brain`, and puts a `harness` command on your PATH. It asks only a few questions: the brain folder, the launcher, your PATH and the Claude Code hook. `--yes` takes every default. Add `--dry-run` to see every action first with nothing changed.
+Each installer finds Python, copies the program to `~/.agent-brain-harness/app`, creates your team and brain in `~/agent-brain`, and puts a `harness` command on your PATH. It asks only a few questions: the brain folder, the Claude Code hook, lean tools, a pre-push gate, the launcher and your PATH. `--yes` takes every default. Add `--dry-run` to see every action first with nothing changed.
 
 ### macOS
 
@@ -124,29 +124,29 @@ Piped runs take flags from an environment variable, set first: `$env:AGENT_BRAIN
 
 ### What you'll see
 
-Eight numbered steps, each line marked `ok`, `would` (dry run), `done` or `note`. An excerpt from a real macOS run (full transcript: [docs/install-transcript.txt](docs/install-transcript.txt)):
+Nine numbered steps, each line marked `ok`, `would` (dry run), `done` or `note`. An excerpt from a real macOS run (full transcript: [docs/install-transcript.txt](docs/install-transcript.txt)):
 
 ```text
 agent-brain-harness installer
 One setup: a Manager/Lead/Worker team plus a second brain they read first.
 
-[1/8] Detect your system
+[1/9] Detect your system
       ok  os: Darwin 25.2.0 (arm64)
       ok  python: 3.9.6 at /usr/bin/python3
       ...
 
-[2/8] Check what is installed
+[2/9] Check what is installed
       ok  git: /usr/bin/git
       ok  claude (optional): /usr/local/bin/claude
       note  gemini not found (optional). Gemini CLI: npm install -g @google/gemini-cli
       ...
 
-[5/8] Create the team and the second brain
-      | brain: 39 files created; commit gate: installed at /Users/you/agent-brain/.git/hooks/pre-commit
+[5/9] Create the team and the second brain
+      | brain: 41 files created; commit gate: installed at /Users/you/agent-brain/.git/hooks/pre-commit
       done  created the team (.harness/) and the brain in /Users/you/agent-brain
       ...
 
-[7/8] Put the launcher on your PATH
+[8/9] Put the launcher on your PATH
       done  created launcher /Users/you/.local/bin/harness
       done  added a marked PATH block to /Users/you/.zshrc (open a new terminal to use it)
       ...
@@ -174,7 +174,7 @@ Every app reads the same two things first: `CLAUDE.md` (the brain's constitution
 
 | App | Start the Manager | Its rules file |
 |---|---|---|
-| Claude Code | `harness launch manager` | `CLAUDE.md`. The postmortem skill goes to `.claude/skills/wtfhappened/`. Optional role hook: see [adapters/claude-code/](adapters/claude-code/README.md). |
+| Claude Code | `harness launch manager` | `CLAUDE.md`. The postmortem skill goes to `.claude/skills/wtfhappened/`. Optional role hook and lean tools: see [adapters/claude-code/](adapters/claude-code/README.md). |
 | Codex CLI | `harness launch manager --app codex` | `AGENTS.md` |
 | Gemini CLI | `harness launch manager --app gemini` | `GEMINI.md`. The Gemini flags are not verified yet; check `gemini --help` against `.harness/harness.json`. |
 | VS Code, Cursor, Copilot | `harness launch manager --app print`, then paste the output into the chat panel | `.github/copilot-instructions.md`, `.cursor/rules/agent-brain-harness.mdc`, `.vscode/tasks.json` |
@@ -185,6 +185,7 @@ Leads and Workers start the same way: `harness launch lead --dept build`, and a 
 
 ## Features
 
+- **Lean by design.** A role card is under 2 KB and says what must be true, not how to work. The brain's constitution is about 5 KB; the longer rules sit in three files an agent reads only before it changes the brain. See [Lean tools](#lean-tools-for-claude-code) for the part that saves the most.
 - **A team with clear lanes.** Manager, Lead, Worker and Reviewer each have a role card: what to do, what not to do, how to report. Reports are at most 8 bullets and say what was tested and what was not.
 - **A second brain.** `wiki/` holds short, cited, linked articles. `raw/entries/` and `data/` keep the full text of every source forever. `harness find` searches the summaries; `tools/deepfind.py` searches the full text when you need the exact words.
 - **Gates.** A git `pre-commit` hook runs `tools/lint.py` (broken links, orphan pages, citations that land nowhere, bad ledger rows) and `tools/connect.py` (a page you named but never updated from its side). Either one refuses the commit.
@@ -203,19 +204,39 @@ More on the brain's tools and ideas: the `README.md` that init writes into your 
 4. **Facts land the same session.** A new fact goes onto its wiki page. Anything you owe goes in `wiki/_reminders.md`. Session notes go in `.harness/handoffs/`.
 5. **Close and commit.** `harness close`, then `harness commit "message" <files you edited>`. Reports flow back up: Worker to Lead to Manager to you.
 
+## Lean tools for Claude Code
+
+Claude Code sends the model its built-in tools and their instructions in each session. Lean tools turns most of them off in your brain folder and leaves the shell (plus ToolSearch, which loads connectors on demand), which is all this harness needs: agents read with `cat`, search with `harness find`, and reach each other with `harness send`.
+
+```sh
+./install.sh --claude-lean
+```
+
+It is off unless you ask for it, because it applies to every Claude Code session in that folder: subagents, skills and web search stop working there. It narrows tools and is not a sandbox; your permission mode still decides what runs without asking. The list, the trade-offs and how to undo it are in [adapters/claude-code/](adapters/claude-code/README.md).
+
+**What it saved in one setup.** These settings won a tournament between harness variants on one larger setup in December 2026. The task data is private, so you cannot rerun it:
+
+| Comparison with the harness it replaced | Task pairs | Cost |
+|---|---|---|
+| Everyday tasks, both run the same day | 22 | 32% lower |
+| Tournament, all tasks | 32 | 39% lower, and 10 points more tasks passed |
+| Tournament, hard tasks only | part of the 32 | 22% lower |
+
+Read those as one person's numbers. That setup changed more than this repository ships, so expect a different saving. This public version has had one small check: the same save-two-facts job in a fresh brain, one run each on Claude Sonnet, cost $0.20 with lean tools and $0.28 without, and both saved, linted and committed correctly. One run is a sign, not a measurement.
+
 ## Quality gates
 
-Three checks keep "done" honest. All are optional except the reviewer step, which is part of the Lead's role card.
+Three checks keep "done" honest. All are optional except the reviewer step, which is part of the Lead's role card for jobs that change code or the brain.
 
 ### Reviewer: no "done" without a check
 
-A Lead may not tell the Manager a job is done until a **Reviewer** has checked the claim against evidence. The Reviewer is a fresh session with no memory of the work (and it can run on a different model than the Worker). It reads the diff, runs the tests, or looks at the live result, and answers `PASS`, `FAIL` or `UNVERIFIED`.
+A job that changes code or the brain gets one final check before the Lead reports it done: a **Reviewer** checks the claim against evidence. Smaller jobs the Lead checks itself and says so (`Reviewed by: not needed (<why>)`). The Reviewer is a fresh session with no memory of the work (and it can run on a different model than the Worker). It reads the diff, runs the tests, or looks at the live result, and answers `PASS`, `FAIL` or `UNVERIFIED`.
 
 ```sh
 harness spawn reviewer --job j1-review --brief .harness/jobs/j1-review.md
 ```
 
-The brief says what is claimed, what the done condition is and where the evidence is. The Lead's summary to the Manager ends with `Reviewed by: <model>, <verdict>`. A `FAIL` goes back to the Worker; an `UNVERIFIED` is never reported as done. The role cards are `.harness/roles/reviewer.md` and the "Verify before you report done" section of `.harness/roles/lead.md`. The Reviewer is for any claim, not only code: a document, a message sent, a change made somewhere else.
+The brief says what is claimed, what the done condition is and where the evidence is. The Lead's summary to the Manager ends with `Reviewed by: <model>, <verdict>`. A `FAIL` goes back to the Worker; an `UNVERIFIED` is never reported as done. The role cards are `.harness/roles/reviewer.md` and the "Verify before you report done" section of `.harness/roles/lead.md`. A Reviewer can check any claim, not only code: a document, a message sent, a change made somewhere else.
 
 ### Pre-push gate
 
@@ -267,11 +288,13 @@ Checks that Python is new enough and which apps are on PATH; the installer's lau
 
 Placeholders for command lists: `{kickoff}`, `{boot}` (path to BOOT.md), `{python}`, `{root}` (the program folder), `{workspace}` (the `.harness/` folder).
 
-Headless agents need permission to run the `harness` command. Add your own permission flags to the app entry; the harness never turns safety checks off for you. A tested headless Claude Code entry:
+Headless agents need permission to run the `harness` command. Add your own permission flags to the app entry; the harness never turns safety checks off for you. A tested headless Claude Code entry for the normal tools:
 
 ```json
 "headless": ["claude", "-p", "--model", "sonnet", "--allowedTools", "Bash(python3:*) Bash(bash:*) Read Write"]
 ```
+
+With lean tools on there is no Read or Write, so a headless agent needs the shell for everything: `"--allowedTools", "Bash"`. That allows every shell command without asking. Use it only in a folder and an account where you accept that.
 
 ### Installer flags
 
@@ -286,6 +309,7 @@ Use them with `./install.sh`, `.\install.ps1` or `install.py`.
 | `--no-path` | Install the launcher but never edit your PATH or shell rc file. |
 | `--no-brain` | The team only, no second brain. |
 | `--claude-hook` / `--no-claude-hook` | Add (or skip) the Claude Code SessionStart hook in `<brain>/.claude/settings.json`. It shows each agent its role card and does nothing in an ordinary session. Default when asked: no. |
+| `--claude-lean` / `--no-claude-lean` | Turn on (or skip) [lean tools](#lean-tools-for-claude-code) in `<brain>/.claude/settings.json`. Default when asked: no. Uninstall removes only the entries it added. |
 | `--gate REPO` | Also install the pre-push gate in this git repo. Repeatable. Asked about when you give none and answer at a terminal. |
 | `--uninstall` | Remove what the installer added. Keeps your brain. |
 | `--source PATH` | Install from this checkout instead of the folder the script is in. |
@@ -338,7 +362,7 @@ Brain tools you can run directly from the brain folder, with `python3 tools/<nam
 ## FAQ
 
 **What does it cost?**
-The harness is free and MIT licensed. Agents run on your own LLM app and its plan. Each agent is its own session, so a Manager, a Lead and two Workers use more of your allowance than one chat would.
+The harness is free and MIT licensed. Agents run on your own LLM app and its plan. Each agent is its own session, so a Manager, a Lead and two Workers use more of your allowance than one chat would. On Claude Code, [lean tools](#lean-tools-for-claude-code) brings that down.
 
 **Which model does it use?**
 Whatever your app is set to. To pick one per role, add the app's model flag to its entry in `.harness/harness.json`, as in the headless example above.
@@ -369,7 +393,7 @@ python3 ~/.agent-brain-harness/app/install.py --uninstall
 
 On Windows: `py -3 "$env:USERPROFILE\.agent-brain-harness\app\install.py" --uninstall`. From a clone, `./install.sh --uninstall` does the same. Add `--dry-run` to see the list first.
 
-It reads the manifest the installer wrote and removes only what the installer added: the launchers, the PATH block, the Claude Code hook and the program. Your brain folder is kept unless you type its name to confirm deleting it.
+It reads the manifest the installer wrote and removes only what the installer added: the launchers, the PATH block, the Claude Code hook, the lean tools entries, pre-push gates and the program. Your brain folder is kept unless you type its name to confirm deleting it.
 
 ## Contributing and tests
 
