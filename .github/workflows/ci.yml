@@ -14,7 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: "3.9"}
+          # GitHub's Ubuntu 26.04 image has no Python 3.9; 24.04 does.
+          - {os: ubuntu-24.04, python: "3.9"}
           - {os: ubuntu-latest, python: "3.12"}
           - {os: macos-latest, python: "3.12"}
           - {os: windows-latest, python: "3.12"}
@@ -115,9 +116,13 @@ jobs:
           & "$env:GITHUB_WORKSPACE\install.ps1" --yes --claude-hook --no-path *> "$h\rerun.txt"
           Get-Content "$h\rerun.txt"
           if (-not (Select-String -Path "$h\rerun.txt" -Pattern 'Nothing to do' -Quiet)) { Write-Error 'rerun was not a no-op'; exit 1 }
+          & "$env:GITHUB_WORKSPACE\install.ps1" --yes --claude-lean --no-path
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Path "$h\agent-brain\.claude\settings.json" -Pattern '"Read"' -Quiet)) { Write-Error 'lean settings missing'; exit 1 }
           python "$h\.agent-brain-harness\app\install.py" --uninstall --yes
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Test-Path "$h\.agent-brain-harness\manifest.json") { Write-Error 'manifest left'; exit 1 }
+          if (Test-Path "$h\agent-brain\.claude\settings.json") { Write-Error 'lean settings left'; exit 1 }
           if (-not (Test-Path "$h\agent-brain\wiki")) { Write-Error 'brain was deleted'; exit 1 }
       - name: Leak scan
         run: python scripts/leak_scan.py
@@ -127,7 +132,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.9", "3.12"]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
