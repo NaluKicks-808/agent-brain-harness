@@ -19,6 +19,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 NAME = "agent-brain-harness"
@@ -71,7 +72,7 @@ class Ctx:
         if self.dry:
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        self.manifest_path.write_text(json.dumps(self.manifest, indent=2) + "\n", encoding="utf-8")
+        write_json(self.manifest_path, self.manifest)
 
     def interactive(self):
         return not self.yes and sys.stdin.isatty()
@@ -324,12 +325,25 @@ def merge_deny(settings, tools):
     return added
 
 
+def drop_retired(settings, ours, tools):
+    """Take out deny entries an older version of this installer added that lean tools no longer turns off.
+    Only names the manifest says we added; a name the user denied themselves stays. Returns the names removed."""
+    have = settings.get("permissions", {}).get("deny", [])
+    gone = [t for t in ours if t not in tools and t in have]
+    strip_deny(settings, gone)
+    return gone
+
+
 def strip_deny(settings, added):
-    """Take out the deny entries we added. Entries that were there before us stay."""
+    """Take out the deny entries we added, one copy each. Entries that were there before us, and copies the user
+    added since, stay."""
     perms = settings.get("permissions")
     if not added or not isinstance(perms, dict) or not isinstance(perms.get("deny"), list):
         return False
-    keep = [t for t in perms["deny"] if t not in added]
+    keep = list(perms["deny"])
+    for t in set(added):
+        if t in keep:
+            keep.remove(t)
     if len(keep) == len(perms["deny"]):
         return False
     perms["deny"] = keep
@@ -369,8 +383,21 @@ def step_hooks(c, brain, src):
         hook = c.ask("Add the Claude Code SessionStart role hook to %s? It shows each agent its role card; it does nothing in an ordinary session" % short(settings, c.home), False, yesno=True)
     else:
         hook = c.a.claude_hook
-    if c.a.claude_lean is None:
-        lean = c.ask("Turn on lean tools for Claude Code in this folder? Sessions here then work through the shell only (no Read, Edit, Agent, Skill or web tools), which costs less", False, yesno=True)
+    had = next((e for e in c.manifest["settings"] if e["file"] == str(settings)), {})
+    if had.get("pending"):
+        settle(had, settings)
+    tools = lean_tools(src)
+    if had.get("deny"):
+        had.setdefault("lean", tools)  # version 1 did not record the list it applied, and no name is new since then
+        still_ours(had, settings)
+    if had:
+        c.save_manifest()
+    ours = had.get("deny", [])
+    was = {k: had[k] for k in ("deny", "hook", "lean") if k in had}
+    if c.a.claude_lean is None and (ours or "lean" in had):
+        lean = True  # chosen on an earlier install: keep it, and bring its list up to date
+    elif c.a.claude_lean is None:
+        lean = c.ask("Turn on lean tools for Claude Code in this folder? Sessions here keep the shell, Read, subagents, messages and web search, and lose the rest (Edit, Write, WebFetch, scheduling), which costs less", False, yesno=True)
     else:
         lean = c.a.claude_lean
     if not hook:
@@ -388,15 +415,26 @@ def step_hooks(c, brain, src):
         if not settings_ok(data):
             c.fail("%s is not a valid settings file, so it was left alone. Fix or move it, then rerun." % settings)
     added_hook = hook and merge_hook(data, "%s .harness/hooks/role_card_hook.py" % which_python_cmd())
-    added_deny = merge_deny(data, lean_tools(src)) if lean else []
+    retired = drop_retired(data, ours, tools) if lean else []
+    # An update without --claude-lean adds only names that are new in this version, so it never turns off again a
+    # tool the user turned back on.
+    known = had.get("lean", [])
+    added_deny = merge_deny(data, [t for t in tools if c.a.claude_lean or t not in known]) if lean else []
     if hook and not added_hook:
         c.ok("Claude Code hook: already in %s" % settings)
-    if lean and not added_deny:
+    if lean and not (added_deny or retired):
         c.ok("Claude Code lean tools: already in %s" % settings)
-    if not (added_hook or added_deny):
+    if lean and had and not c.dry:
+        had["deny"] = [t for t in tools if t in ours or t in added_deny]  # also when the settings file needs no change
+        had["lean"] = tools
+        if not (added_hook or added_deny or retired):
+            c.save_manifest()
+    if not (added_hook or added_deny or retired):
         return
-    what = " and ".join((["hook"] if added_hook else []) + (["lean tools"] if added_deny else []))
+    what = " and ".join((["hook"] if added_hook else []) + (["lean tools"] if added_deny or retired else []))
     if c.dry:
+        if retired:
+            c.would("turn back on, as lean tools no longer turns them off: %s" % ", ".join(retired))
         c.would("%s %s (backup first)" % ("merge the %s into" % what if existed else "write the %s to" % what, settings))
         return
     backup = None
@@ -405,7 +443,6 @@ def step_hooks(c, brain, src):
         backup = settings.with_name(settings.name + ".bak-" + NAME + "-" + stamp)
         shutil.copy2(str(settings), str(backup))
     settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     # One manifest entry per file, so uninstall strips everything of ours in one pass.
     for entry in c.manifest["settings"]:
         if entry["file"] == str(settings):
@@ -413,11 +450,83 @@ def step_hooks(c, brain, src):
     else:
         entry = {"file": str(settings), "backup": str(backup) if backup else None, "created": not existed, "hook": False}
         c.manifest["settings"].append(entry)
+        was = {"deny": [], "hook": False}
     # Manifests from before lean tools have no "hook" key; they were only ever written when the hook was added.
     entry["hook"] = entry.get("hook", True) or bool(added_hook)
-    entry["deny"] = entry.get("deny", []) + added_deny
+    if lean:
+        entry["deny"] = [t for t in tools if t in ours or t in added_deny]
+        entry["lean"] = tools
+    entry.setdefault("deny", [])
+    # Record first, then settings, then close the record: cut off anywhere, the next run can tell which one is true.
+    entry["pending"] = {"before": file_hash(settings), "names": deny_counts(settings), "was": was}
+    c.save_manifest()
+    write_json(settings, data)
+    entry.pop("pending")
+    c.save_manifest()
+    if retired:
+        c.did("turned back on, as lean tools no longer turns them off: %s" % ", ".join(retired))
     c.did("Claude Code %s %s %s%s" % (what, "merged into" if existed else "written to", settings,
                                       "; backup: " + backup.name if backup else ""))
+
+
+def settle(entry, settings):
+    """Close a record whose run was cut off: if our change never reached the settings file, the older record is the true one.
+    When the file was edited since, most of the names we were changing decide it: fewer copies of one we took out, more of one we put in."""
+    pending = entry.pop("pending")
+    before, now = pending["names"], deny_counts(settings)
+    was, new = set(pending["was"].get("deny", [])), set(entry.get("deny", []))
+    votes = [now.get(t, 0) < before[t] for t in was - new if before.get(t)] + [now.get(t, 0) > before.get(t, 0) for t in new - was]
+    if pending["before"] == file_hash(settings) or (votes and sum(votes) * 2 <= len(votes)):
+        for k in ("deny", "hook", "lean"):
+            entry.pop(k, None)
+        entry.update(pending["was"])
+
+
+def still_ours(entry, settings):
+    """Give up a name when the list holds fewer copies than last time: the user took one out, so what is left is theirs."""
+    if not readable(settings):
+        return
+    now, seen = deny_counts(settings), entry.get("seen", {})
+    entry["deny"] = [t for t in entry.get("deny", []) if now.get(t, 0) >= seen.get(t, 1)]
+    entry["seen"] = {t: now[t] for t in entry["deny"] if now[t] > 1}
+
+
+def readable(path):
+    """True when the settings file is missing (an empty list) or has the shape we know."""
+    try:
+        return not path.exists() or settings_ok(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return False
+
+
+def deny_counts(path):
+    """How often each name is in the file's deny list; {} when it cannot be read."""
+    try:
+        deny = json.loads(path.read_text(encoding="utf-8"))["permissions"]["deny"]
+        return {t: deny.count(t) for t in deny if isinstance(t, str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def write_json(path, data):
+    """Write beside the file, then swap it in, so an interrupted write never leaves half a file."""
+    path = Path(os.path.realpath(str(path)))
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2) + "\n")
+        if path.exists():
+            shutil.copymode(str(path), tmp)
+        elif not NT:
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, str(path))
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def load_harness(src):
@@ -647,8 +756,12 @@ def uninstall(c):
     if not m["rc_blocks"] and not m.get("win_path"):
         c.ok("none were made")
     c.step("Remove the Claude Code settings")
+    unresolved = []
     for s in m["settings"]:
         f = Path(s["file"])
+        if s.get("pending"):
+            settle(s, f)
+        still_ours(s, f)
         if not f.is_file():
             c.ok("%s already gone" % f)
             continue
@@ -656,9 +769,11 @@ def uninstall(c):
             data = json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
             c.warn("%s is not valid JSON now; left alone" % f)
+            unresolved.append(s)
             continue
         if not settings_ok(data):
             c.warn("%s no longer has the shape we wrote; left alone" % f)
+            unresolved.append(s)
             continue
         had_hook = s.get("hook", True) and strip_hook(data)
         had_deny = strip_deny(data, s.get("deny", []))
@@ -666,13 +781,17 @@ def uninstall(c):
             c.ok("nothing of ours left in %s" % f)
             continue
         what = " and ".join((["hook"] if had_hook else []) + (["lean tools"] if had_deny else []))
+        if not c.dry:  # so a cut-off uninstall, run again, does not take a second copy
+            s["pending"] = {"before": file_hash(f), "names": deny_counts(f), "was": {k: s[k] for k in ("deny", "hook", "lean") if k in s}}
+            s["deny"], s["hook"] = [], False
+            c.save_manifest()
         if c.dry:
             c.would("remove our %s from %s" % (what, f))
         elif s.get("created") and not data:
             f.unlink()
             c.did("removed %s (we created it and it is now empty)" % f)
         else:
-            f.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            write_json(f, data)
             c.did("removed our %s from %s (your other settings untouched; backup kept: %s)" % (what, f, s.get("backup") or "none"))
     if not m["settings"]:
         c.ok("none was added")
@@ -720,6 +839,12 @@ def uninstall(c):
     c.step("Remove the manifest")
     if c.dry:
         c.would("remove %s" % c.manifest_path)
+    elif unresolved:
+        c.manifest = {"version": 1, "app": None, "launchers": [], "rc_blocks": [], "settings": unresolved,
+                      "brains": [], "win_path": [], "gates": []}
+        c.save_manifest()
+        c.warn("kept %s: it records what is ours in %s. Fix that file, then run install.py --uninstall again from a copy of this repository"
+               % (c.manifest_path, ", ".join(s["file"] for s in unresolved)))
     else:
         c.manifest_path.unlink()
         try:
@@ -728,6 +853,9 @@ def uninstall(c):
             pass
         c.did("removed %s" % c.manifest_path)
     say("")
+    if unresolved and not c.dry:
+        say("Not finished: our entries are still in %s." % ", ".join(s["file"] for s in unresolved))
+        return 1
     say("Uninstalled." if not c.dry else "Dry run complete: nothing was changed.")
     return 0
 
@@ -755,7 +883,7 @@ def main(argv=None):
     g.add_argument("--no-claude-hook", dest="claude_hook", action="store_false")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--claude-lean", dest="claude_lean", action="store_true", default=None,
-                   help="Claude Code sessions in the brain folder work through the shell only")
+                   help="Claude Code sessions in the brain folder keep only the tools a team needs; on an existing install this resets the list")
     g.add_argument("--no-claude-lean", dest="claude_lean", action="store_false")
     a = p.parse_args(argv)
     c = Ctx(a)

@@ -206,23 +206,26 @@ More on the brain's tools and ideas: the `README.md` that init writes into your 
 
 ## Lean tools for Claude Code
 
-Claude Code sends the model its built-in tools and their instructions in each session. Lean tools turns most of them off in your brain folder and leaves the shell (plus ToolSearch, which loads connectors on demand), which is all this harness needs: agents read with `cat`, search with `harness find`, and reach each other with `harness send`.
+Claude Code sends the model its built-in tools and their instructions in each session. Lean tools keeps the ones a team works with in your brain folder and turns off the rest. What stays: the shell, helpers you can start and redirect while they run (Agent, SendMessage, TaskStop), Read for pictures and PDFs, Monitor, WebSearch, and ToolSearch, which loads connectors on demand.
 
 ```sh
 ./install.sh --claude-lean
 ```
 
-It is off unless you ask for it, because it applies to every Claude Code session in that folder: subagents, skills and web search stop working there. It narrows tools and is not a sandbox; your permission mode still decides what runs without asking. The list, the trade-offs and how to undo it are in [adapters/claude-code/](adapters/claude-code/README.md).
+It is off unless you ask for it, because it applies to every Claude Code session in that folder: agents edit files through the shell there, and a skill runs only when you type its name. It narrows tools and is not a sandbox; your permission mode still decides what runs without asking. The list, the trade-offs and how to undo it are in [adapters/claude-code/](adapters/claude-code/README.md).
 
-**What it saved in one setup.** These settings won a tournament between harness variants on one larger setup in December 2026. The task data is private, so you cannot rerun it:
+**What it saved in one setup.** Measured in December 2026 on one person's larger setup, against the harness it replaced there. The task data is private, so you cannot rerun it:
 
-| Comparison with the harness it replaced | Task pairs | Cost |
-|---|---|---|
-| Everyday tasks, both run the same day | 22 | 32% lower |
-| Tournament, all tasks | 32 | 39% lower, and 10 points more tasks passed |
-| Tournament, hard tasks only | part of the 32 | 22% lower |
+| Comparison with the old harness | Runs | Cost | Passed |
+|---|---|---|---|
+| Team job: build a tool with helpers, review it, fix it | 3 each | 16% lower | all, both |
+| Team job: change the task while six helpers are working | 3 each | 27% lower | all, both |
+| Everyday tasks for one agent | 22 pairs | 17% lower | about the same |
+| Three long jobs for one agent | 9, against 6 | 15% lower | 3 of 9, against 2 of 6 |
 
-Read those as one person's numbers. That setup changed more than this repository ships, so expect a different saving. This public version has had one small check: the same save-two-facts job in a fresh brain, one run each on Claude Sonnet, cost $0.20 with lean tools and $0.28 without, and both saved, linted and committed correctly. One run is a sign, not a measurement.
+Version 1 turned off more and saved more on everyday tasks (32% lower on 22 pairs), but its agents could not start, redirect or message each other with Claude Code's own tools. Version 2 gives part of that saving back so that the team works.
+
+Read these as one person's numbers from few runs; the everyday tasks ran once each on version 2. The long jobs are graded strictly, and most runs on both sides missed at least one point. That setup changed more than this repository ships, so expect a different saving.
 
 ## Quality gates
 
@@ -294,7 +297,7 @@ Headless agents need permission to run the `harness` command. Add your own permi
 "headless": ["claude", "-p", "--model", "sonnet", "--allowedTools", "Bash(python3:*) Bash(bash:*) Read Write"]
 ```
 
-With lean tools on there is no Read or Write, so a headless agent needs the shell for everything: `"--allowedTools", "Bash"`. That allows every shell command without asking. Use it only in a folder and an account where you accept that.
+With lean tools on there is no Edit or Write, so a headless agent needs the shell to change files: `"--allowedTools", "Bash"`. That allows every shell command without asking. Use it only in a folder and an account where you accept that.
 
 ### Installer flags
 

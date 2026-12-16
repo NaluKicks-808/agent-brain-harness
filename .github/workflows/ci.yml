@@ -94,7 +94,7 @@ jobs:
           sh ./install.sh --yes --claude-hook --no-path | grep "Nothing to do"
           PATH="$HOME/.local/bin:$PATH" agent-brain-harness doctor
           sh ./install.sh --yes --claude-lean --no-path
-          grep -q '"Read"' "$HOME/agent-brain/.claude/settings.json"
+          python scripts/check_lean.py "$HOME/agent-brain/.claude/settings.json"
           python "$HOME/.agent-brain-harness/app/install.py" --uninstall --yes
           test ! -e "$HOME/agent-brain/.claude/settings.json"
           test ! -e "$HOME/.agent-brain-harness/manifest.json"
@@ -118,7 +118,8 @@ jobs:
           if (-not (Select-String -Path "$h\rerun.txt" -Pattern 'Nothing to do' -Quiet)) { Write-Error 'rerun was not a no-op'; exit 1 }
           & "$env:GITHUB_WORKSPACE\install.ps1" --yes --claude-lean --no-path
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          if (-not (Select-String -Path "$h\agent-brain\.claude\settings.json" -Pattern '"Read"' -Quiet)) { Write-Error 'lean settings missing'; exit 1 }
+          python scripts/check_lean.py "$h\agent-brain\.claude\settings.json"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           python "$h\.agent-brain-harness\app\install.py" --uninstall --yes
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Test-Path "$h\.agent-brain-harness\manifest.json") { Write-Error 'manifest left'; exit 1 }
