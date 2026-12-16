@@ -221,11 +221,11 @@ It is off unless you ask for it, because it applies to every Claude Code session
 | Team job: build a tool with helpers, review it, fix it | 3 each | 16% lower | all, both |
 | Team job: change the task while six helpers are working | 3 each | 27% lower | all, both |
 | Everyday tasks for one agent | 22 pairs | 17% lower | about the same |
-| Three long jobs for one agent | 1 each so far, against 3 | 17% higher in total: one lower, one level, one higher | 1 of 3 |
+| Three long jobs for one agent | 9, against 6 | 15% lower | 3 of 9, against 2 of 6 |
 
 Version 1 turned off more and saved more on everyday tasks (32% lower on 22 pairs), but its agents could not start, redirect or message each other with Claude Code's own tools. Version 2 gives part of that saving back so that the team works.
 
-Read these as one person's numbers from few runs; the everyday tasks ran once each on version 2. That setup changed more than this repository ships, so expect a different saving.
+Read these as one person's numbers from few runs; the everyday tasks ran once each on version 2. The long jobs are graded strictly, and most runs on both sides missed at least one point. That setup changed more than this repository ships, so expect a different saving.
 
 ## Quality gates
 
